@@ -2,14 +2,13 @@
 
 **Cooperative cancellation, timeouts, and cancel scopes for synchronous Python.**
 
-Python has no good story for cancelling synchronous work: `KeyboardInterrupt` is a
-signal-handler hack, threads can't be killed, and trio's lovely cancel scopes are
-async-only. `cancelscope` brings trio-style cancellation semantics — scopes,
-checkpoints, deadlines, shielding — to plain blocking code and threads.
+Use `cancelscope` when a synchronous worker needs to stop between units of
+work. Put a checkpoint after each complete item so a timeout or a stop
+request can leave partial results in a consistent state.
 
 - **Cooperative:** nothing is interrupted preemptively. Code observes cancellation
-  at explicit `checkpoint()` calls (or inside `sleep()` / `guard()`), so you are
-  never left with a lock half-held or a file half-written.
+  at explicit `checkpoint()` calls (or inside `sleep()` / `guard()`), so you choose
+  where it is safe to stop. A blocking call needs its own timeout.
 - **Thread-safe:** cancel a scope from any thread; workers observe it at their
   next checkpoint. `sleep()` wakes immediately.
 - **Real deadlines:** timeouts are enforced by a shared monitor thread, so a
@@ -20,10 +19,30 @@ checkpoints, deadlines, shielding — to plain blocking code and threads.
 ## Install
 
 ```bash
-pip install cancelscope
+python -m pip install cancelscope
 ```
 
-## Quickstart
+## Try cancellation
+
+```python
+import cancelscope as cs
+
+completed = []
+with cs.CancelScope() as scope:
+    for item in range(5):
+        cs.checkpoint()
+        completed.append(item)
+        if item == 1:
+            scope.cancel()
+
+assert scope.cancelled_caught
+print(completed)  # [0, 1]
+```
+
+The next checkpoint stops the loop before item 2. The scope catches its own
+cancellation and execution continues after the block.
+
+## Patterns for your own workers
 
 ```python
 import cancelscope as cs
